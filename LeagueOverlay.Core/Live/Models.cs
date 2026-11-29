@@ -100,6 +100,9 @@ public sealed class Player
     /// <summary>Data Dragon champion id, e.g. "game_character_displayname_MonkeyKing" -> "MonkeyKing".</summary>
     public string ChampionKey => (RawChampionName ?? "").Replace("game_character_displayname_", "");
 
+    /// <summary>Role for build lookups: the assigned one, else jungle when carrying Smite (blind pick assigns no roles).</summary>
+    public string? BuildPosition => !string.IsNullOrEmpty(Position) ? Position : HasSmite ? "JUNGLE" : null;
+
     public bool HasSmite =>
         (SummonerSpells?.SummonerSpellOne?.RawDisplayName ?? "").Contains("Smite", StringComparison.OrdinalIgnoreCase) ||
         (SummonerSpells?.SummonerSpellTwo?.RawDisplayName ?? "").Contains("Smite", StringComparison.OrdinalIgnoreCase);

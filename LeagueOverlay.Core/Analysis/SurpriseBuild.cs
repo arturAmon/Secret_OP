@@ -185,15 +185,33 @@ public static class SurpriseBuilder
         return null;
     }
 
+    /// <summary>Standard page for an AD champion played as support: Electrocute or Hail of Blades, Inspiration for sustain and boots.</summary>
+    private static readonly RuneRecipe SupportAdRunes = new(["Electrocute", "Hail of Blades"], ["Inspiration", "Resolve"],
+        ["Sudden Impact", "Cheap Shot", "Grisly Mementos", "Relentless Hunter", "Treasure Hunter",
+         "Magical Footwear", "Biscuit Delivery", "Cosmic Insight", "Bone Plating", "Font of Life"], [5008, 5008, 5011]);
+
     /// <summary>
     /// A standard rune page for how the champion is usually built (Arcane Comet mage, Conqueror bruiser, Grasp tank...):
     /// the usual style's recipe with its first choices. Used when no collected games have a page for the champion yet.
     /// Null when rune data isn't loaded.
     /// </summary>
-    public static (RuneSetup Page, string Style)? StandardRunes(ChampionInfo champ, RuneCatalog runes, ChampionKit? kit = null)
+    /// <param name="position">The role ("UTILITY", ...): a champion played as support off-meta gets a support page.</param>
+    public static (RuneSetup Page, string Style)? StandardRunes(ChampionInfo champ, RuneCatalog runes, ChampionKit? kit = null, string? position = null)
     {
         if (!runes.IsLoaded) return null;
         string usual = UsualTheme(champ, kit);
+        if (string.Equals(position, "UTILITY", StringComparison.OrdinalIgnoreCase))
+        {
+            switch (usual)
+            {
+                // AD champions as support (Lee Sin, Pyke...): burst on the first trade or roam, plus support utility.
+                case "bruiser" or "lethality" or "crit" or "onhit":
+                    return PickRunes(SupportAdRunes, runes, null) is { } ad ? (ad, "Support") : null;
+                case "battlemage":
+                    usual = "ap"; // poke / burst page (Comet, Aery) rather than Conqueror
+                    break;
+            }
+        }
         var theme = Themes.First(t => t.Key == usual);
         // A better keystone for some classes than the recipe's first one.
         string? keystone = (usual, champ.PrimaryTag) switch
@@ -201,6 +219,7 @@ public static class SurpriseBuilder
             ("ap", "Assassin") => "Electrocute",
             ("ap", "Support") => "Summon Aery",
             ("tank", "Support") => "Aftershock",
+            ("tank", _) when string.Equals(position, "UTILITY", StringComparison.OrdinalIgnoreCase) => "Aftershock",
             ("lethality", "Support") => "Hail of Blades",
             ("crit", _) when kit is { Ranged: false } => "Conqueror",
             _ => null,

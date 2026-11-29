@@ -84,7 +84,7 @@ public class BuildStatsTests
     }
 
     [Fact]
-    public void Library_prefers_role_then_falls_back_to_previous_patch_then_all_roles()
+    public void Library_prefers_role_then_previous_patch_and_never_uses_another_roles_build()
     {
         var root = Path.Combine(Path.GetTempPath(), "lo_builds_" + Guid.NewGuid().ToString("N"));
         try
@@ -101,13 +101,20 @@ public class BuildStatsTests
             Assert.Equal("16.23 + 16.22", bot.Patch);
             Assert.Equal(16, bot.Games);
 
-            var mid = library.For(222, "MIDDLE")!;      // nobody plays it mid: all roles, current patch
-            Assert.Null(mid.Position);
-            Assert.Equal(28, mid.Games);
+            // Nobody plays it mid: the support build would be wrong there (support Lee Sin getting the jungle build), so none.
+            Assert.Null(library.For(222, "MIDDLE"));
+            Assert.Equal(28, library.For(222, null)!.Games); // no role known: all of them
             Assert.Null(library.For(999, "TOP"));
 
+            // Too few games in the role, but it's the champion's main one: all roles stand in (current patch).
+            for (int i = 0; i < 6; i++) current.Add($"m{i}", [new BuildRecord(333, "MIDDLE", true, [3089], 3020)]);
+            for (int i = 0; i < 8; i++) current.Add($"u{i}", [new BuildRecord(333, "", true, [3157], 3020)]);
+            var rare = library.For(333, "MIDDLE")!;
+            Assert.Null(rare.Position);
+            Assert.Equal(14, rare.Games);
+
             current.Save();
-            Assert.Equal(28, BuildStore.Load(root, "EUW1", "16.23").MatchCount);
+            Assert.Equal(42, BuildStore.Load(root, "EUW1", "16.23").MatchCount);
             Assert.Equal("16.22", BuildStore.PreviousPatch("16.23"));
             Assert.Null(BuildStore.PreviousPatch("17.1"));
         }

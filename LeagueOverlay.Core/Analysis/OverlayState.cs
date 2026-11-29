@@ -17,7 +17,7 @@ public sealed record OverlayState(GoldSummary Gold, LaneSummary? Lanes, Lane? My
         var myLane = game.Me is { } me ? LaneAnalyzer.LaneOf(me) : null;
         int? myLaneScore = myLane is { } l ? lanes?.Get(l)?.Score : null;
         var popular = game.Me is { } m && popularBuilds is not null && data.Champion(m.ChampionKey) is { Key: > 0 } champ
-            ? popularBuilds(champ.Key, m.Position)
+            ? popularBuilds(champ.Key, m.BuildPosition)
             : null;
         var report = stacks?.Update(game, data) ?? StackReport.None;
         var items = ItemRecommender.Recommend(game, data, myLaneScore, popular, report.DarkSealFull, surprise);

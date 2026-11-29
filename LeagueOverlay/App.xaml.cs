@@ -92,6 +92,7 @@ public partial class App : Application
         _control.HoverRequested = async champion =>
             _champSelectState?.PickActionId is { } action ? await _lcu.HoverAsync(action, champion, _cts.Token) : "It's not your turn to pick yet.";
         _control.ApplyRunes = (page, replace) => _lcu.ApplyPageAsync(page, replace, _cts.Token);
+        _window.ApplyRunes = page => _lcu.ApplyPageAsync(page, _settings.RunesReplaceCurrent, _cts.Token);
         _control.RuneBenchmarks = () => _library?.Benchmarks;
         _control.ExportBuilds = ExportBuilds;
         _control.ImportBuilds = ImportBuildsAsync;
@@ -188,7 +189,7 @@ public partial class App : Application
                 var (state, snapshot, finished, matchup, duel) = game is null ? (null, null, FinishGame(), null, null) : await Task.Run(() =>
                 {
                     var s = OverlayState.Build(game, current, _settings.LevelWeight, popular, _stacks, surprise);
-                    var mine = game.Me is { } m && current.Champion(m.ChampionKey) is { Key: > 0 } c ? library?.For(c.Key, m.Position) : null;
+                    var mine = game.Me is { } m && current.Champion(m.ChampionKey) is { Key: > 0 } c ? library?.For(c.Key, m.BuildPosition) : null;
                     var players = RecordedPlayer.AllFrom(game, current.Items);
                     double minutes = (game.GameData?.GameTime ?? 0) / 60;
                     var lane = LaneMatchup.Find(players, minutes);
@@ -376,7 +377,7 @@ public partial class App : Application
         var build = _library?.For(champ.Key, position);
         string source = page is null ? "" : $"{page.Games:N0} games: {page.Share:P0} of them use it, {page.WinRate:P0} of those won";
         // No collected games with a page for this champion: a standard page for how it's usually built.
-        var standard = page is null ? SurpriseBuilder.StandardRunes(champ, _data.Runes, _data.Kits.For(champ.Key)) : null;
+        var standard = page is null ? SurpriseBuilder.StandardRunes(champ, _data.Runes, _data.Kits.For(champ.Key), position) : null;
         var (style, ap) = ItemRecommender.UsualProfile(champ);
         var boots = build?.BootsShare.OrderByDescending(b => b.Value).Select(b => b.Key).FirstOrDefault() ?? 0;
         return new ChampSelectView(champ.Id, champ.Name, roleLabel, state.Locked, page?.Setup ?? standard?.Page,
@@ -574,7 +575,7 @@ public partial class App : Application
     private void ShowChampionBuild(LiveGame? game, StaticData data, BuildLibrary? library)
     {
         if (game?.Me is not { } me || data.Champion(me.ChampionKey) is not { } champ) { _control?.ShowChampionBuild(null, null); return; }
-        _control?.ShowChampionBuild(champ.Name, library?.For(champ.Key, me.Position));
+        _control?.ShowChampionBuild(champ.Name, library?.For(champ.Key, me.BuildPosition));
     }
 
     /// <summary>

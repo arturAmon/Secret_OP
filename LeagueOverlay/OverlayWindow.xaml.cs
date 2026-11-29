@@ -3,7 +3,9 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 using LeagueOverlay.Core.Analysis;
+using LeagueOverlay.Core.Builds;
 using LeagueOverlay.Core.Data;
 using LeagueOverlay.Core.Lcu;
 
@@ -39,6 +41,15 @@ public partial class OverlayWindow : Window
     private bool ShowingChampSelect => _champSelect is not null || _picks is { Picks.Count: > 0 };
     private RuneCatalog _runes = RuneCatalog.Empty;
     private Func<int, string?>? _itemName;
+    // Champion select "Apply rune page" button. The window stays click-through except while the cursor is over it.
+    private Border? _applyButton;
+    private TextBlock? _applyText, _applyStatus;
+    private bool _clickable, _applying;
+    private string? _runeStatus, _runeStatusKey;
+    private readonly DispatcherTimer _hoverTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
+
+    /// <summary>Creates the rune page in the League client; returns the message to show. Null = no button.</summary>
+    public Func<RuneSetup, Task<string>>? ApplyRunes { get; set; }
 
     /// <summary>Raised when in-game, hidden or move-mode state changes (for the control window's status).</summary>
     public event Action? OverlayStateChanged;
@@ -70,6 +81,7 @@ public partial class OverlayWindow : Window
             else DragMove();
         };
         KeyDown += (_, e) => { if (_moveMode && e.Key == Key.Escape) SetMoveMode(false); };
+        _hoverTimer.Tick += (_, _) => SetClickable(CursorOverApplyButton());
         Render(null);
     }
 
@@ -117,6 +129,7 @@ public partial class OverlayWindow : Window
         long ex = Native.GetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE);
         ex |= Native.WS_EX_LAYERED | Native.WS_EX_TOOLWINDOW;
         if (_moveMode) ex &= ~(Native.WS_EX_TRANSPARENT | Native.WS_EX_NOACTIVATE);
+        else if (_clickable) ex = (ex & ~Native.WS_EX_TRANSPARENT) | Native.WS_EX_NOACTIVATE; // clicks reach the button, focus stays put
         else ex |= Native.WS_EX_TRANSPARENT | Native.WS_EX_NOACTIVATE;
         Native.SetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE, (nint)ex);
     }
@@ -167,6 +180,67 @@ public partial class OverlayWindow : Window
         bool show = _moveMode || _preview || ((_inGame || champSelect) && !_userHidden);
         if (show && !IsVisible) { Show(); KeepOnTop(); }
         else if (!show && IsVisible) Hide();
+        // Watch the cursor only while the apply button is on screen.
+        if (show && champSelect && _applyButton is not null) _hoverTimer.Start();
+        else { _hoverTimer.Stop(); SetClickable(false); }
+    }
+
+    /// <summary>The cursor is over the apply button (checked by position: the window doesn't get mouse events while click-through).</summary>
+    private bool CursorOverApplyButton()
+    {
+        if (_applyButton is not { IsVisible: true } button || _hwnd == 0 || !Native.GetCursorPos(out var p)) return false;
+        try
+        {
+            var local = button.PointFromScreen(new Point(p.X, p.Y));
+            return local.X >= 0 && local.Y >= 0 && local.X <= button.ActualWidth && local.Y <= button.ActualHeight;
+        }
+        catch (InvalidOperationException) { return false; } // not connected to a presentation source yet
+    }
+
+    private void SetClickable(bool on)
+    {
+        if (on == _clickable) return;
+        _clickable = on;
+        if (_hwnd != 0) ApplyWindowStyles();
+        if (_applyButton is not null && !_applying) _applyButton.Background = on ? ApplyHoverBack : ApplyBack;
+    }
+
+    private static readonly Brush ApplyBack = Theme.Tint(Theme.Yellow, 0x26);
+    private static readonly Brush ApplyHoverBack = Theme.Tint(Theme.Yellow, 0x4D);
+
+    /// <summary>The "Apply rune page" button for the champion select panel.</summary>
+    private FrameworkElement ApplyRunesButton(RuneSetup page, string statusKey)
+    {
+        _applyText = new TextBlock { Text = _applying ? "Applying…" : "Apply rune page", FontWeight = FontWeights.SemiBold, Foreground = Accent };
+        var button = new Border
+        {
+            Background = _clickable ? ApplyHoverBack : ApplyBack, BorderBrush = Accent, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(10, 4, 10, 4), HorizontalAlignment = HorizontalAlignment.Left, Cursor = Cursors.Hand, Child = _applyText,
+            ToolTip = "Create this rune page in the League client (named Secret OP) and select it",
+        };
+        button.MouseLeftButtonUp += async (_, e) =>
+        {
+            e.Handled = true;
+            if (_applying || ApplyRunes is null) return;
+            _applying = true;
+            if (_applyText is not null) _applyText.Text = "Applying…";
+            string result;
+            try { result = await ApplyRunes(page); }
+            catch (Exception ex) { result = $"Couldn't apply the rune page: {ex.Message}"; }
+            finally { _applying = false; }
+            _runeStatus = result;
+            _runeStatusKey = statusKey;
+            if (_applyText is not null) _applyText.Text = "Apply rune page";
+            if (_applyStatus is not null) { _applyStatus.Text = result; _applyStatus.Visibility = Visibility.Visible; }
+        };
+        _applyButton = button;
+        _applyStatus = new TextBlock
+        {
+            Text = _runeStatusKey == statusKey ? _runeStatus ?? "" : "", FontSize = 10.5, Foreground = Muted, TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 4, 0, 0),
+        };
+        _applyStatus.Visibility = _applyStatus.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        return new StackPanel { Margin = new Thickness(0, 8, 0, 0), Children = { button, _applyStatus } };
     }
 
     /// <summary>Re-asserts topmost without activating (borderless games can end up above us otherwise).</summary>
@@ -247,6 +321,8 @@ public partial class OverlayWindow : Window
         _picks = view is { Locked: true } ? null : picks;
         if (was != ShowingChampSelect) OverlayStateChanged?.Invoke();
         ChampSelectPanel.Children.Clear();
+        _applyButton = null;
+        _applyText = _applyStatus = null;
         if (_picks is { Picks.Count: > 0 } advice)
         {
             // Champion suggestions until you lock in.
@@ -304,7 +380,12 @@ public partial class OverlayWindow : Window
             ChampSelectPanel.Children.Add(head);
 
             if (view.Runes is { } page && _runes.IsLoaded)
+            {
                 ChampSelectPanel.Children.Add(RunePanel.Page(page, _runes, _icons, Muted));
+                // The last result stays under the button while it's still the same page.
+                if (ApplyRunes is not null)
+                    ChampSelectPanel.Children.Add(ApplyRunesButton(page, $"{view.ChampionId}|{string.Join(",", page.Perks)}"));
+            }
             else if (!view.Surprise || view.Locked)
                 ChampSelectPanel.Children.Add(new TextBlock
                 {
@@ -349,8 +430,8 @@ public partial class OverlayWindow : Window
             }
             ChampSelectPanel.Children.Add(new TextBlock
             {
-                Text = view.Locked ? "The build is in the in-game shop (Secret OP item set). Apply the rune page from the Secret OP window."
-                    : "Apply the rune page from the Secret OP window.", FontSize = 10.5, Foreground = Muted, Margin = new Thickness(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap,
+                Text = view.Locked ? "The build is in the in-game shop (Secret OP item set)."
+                    : ApplyRunes is null || view.Runes is null ? "Apply the rune page from the Secret OP window." : "Lock in to get the build in the in-game shop.", FontSize = 10.5, Foreground = Muted, Margin = new Thickness(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap,
             });
         }
         UpdateVisibility();

@@ -154,6 +154,20 @@ public class RuneTests
         Assert.Null(SurpriseBuilder.StandardRunes(champ, RuneCatalog.Empty));
     }
 
+    [Theory]
+    [InlineData("LeeSin", "UTILITY", "Electrocute", "Support")]   // AD fighter as support: not the jungle Conqueror page
+    [InlineData("LeeSin", "JUNGLE", "Conqueror", "Bruiser")]
+    [InlineData("Malphite", "UTILITY", "Aftershock", "Tank")]
+    [InlineData("Ahri", "UTILITY", "Arcane Comet", "AP")]
+    public void Standard_runes_follow_the_role(string champion, string position, string keystone, string style)
+    {
+        var (page, label) = SurpriseBuilder.StandardRunes(Data.Champion(champion)!, Runes, position: position)!.Value;
+        Assert.Equal(keystone, Runes.Name(page.Keystone));
+        Assert.Equal(style, label);
+        Assert.True(page.IsComplete);
+        Assert.NotEqual(page.Primary, page.Secondary);
+    }
+
     private static (PostGamePlayer Me, PostGameStats Post) Game(int[] page, int keystoneVar, int enemyCc = 0)
     {
         var vars = new int[18];

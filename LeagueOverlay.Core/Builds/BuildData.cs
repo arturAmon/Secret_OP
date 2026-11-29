@@ -408,9 +408,20 @@ public sealed class BuildLibrary
                 var inRole = pool.Where(b => b.Position == position).ToList();
                 if (inRole.Count >= MinGames) return make(inRole, position, patch);
             }
+            // Too few games in the role. All roles together only stand in for it when it's where the champion is
+            // mostly played anyway; otherwise they'd be another role's build (support Lee Sin getting the jungle one),
+            // and the role-aware rules (support item, standard runes for the role) do better.
+            if (!MainRole(both, position)) return null;
         }
         foreach (var (pool, patch) in pools)
             if (pool.Count >= MinGames) return make(pool, null, patch);
         return null;
+    }
+
+    /// <summary>The role is the champion's most played one in these games (games without a role don't count).</summary>
+    private static bool MainRole(IEnumerable<BuildRecord> builds, string position)
+    {
+        var top = builds.Where(b => !string.IsNullOrEmpty(b.Position)).GroupBy(b => b.Position).MaxBy(g => g.Count());
+        return top is null || top.Key == position;
     }
 }
