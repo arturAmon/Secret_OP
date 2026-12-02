@@ -48,6 +48,8 @@ public partial class App : Application
     private int? _pickSurprise;
     // The surprise plan the current game is being played with (null when surprise mode is off), saved with the game.
     private SurprisePlan? _gameSurprise;
+    // Your newest saved games, for adapting rune pages to your play style (read in the background).
+    private volatile IReadOnlyList<GameRecord> _styleGames = [];
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -105,6 +107,7 @@ public partial class App : Application
         var saved = _games.LoadRecent();
         LoadRewards(saved);
         _control.ShowGames(saved, openNewest: false);
+        RefreshPlayStyle();
         // Saved games without match-history numbers (played before a key was set) or saved before the app knew all of them.
         foreach (var g in saved.Where(g => g.PostGame is not { Format: >= PostGameStats.CurrentFormat })) FetchMatchHistory(g);
         _control.Show();
@@ -378,9 +381,19 @@ public partial class App : Application
         string source = page is null ? "" : $"{page.Games:N0} games: {page.Share:P0} of them use it, {page.WinRate:P0} of those won";
         // No collected games with a page for this champion: a standard page for how it's usually built.
         var standard = page is null ? SurpriseBuilder.StandardRunes(champ, _data.Runes, _data.Kits.For(champ.Key), position) : null;
+        // A few minor runes swapped to fit how you play (keystone and trees stay).
+        var runes = page?.Setup ?? standard?.Page;
+        var changes = ValueList<string>.Empty;
+        if (runes is not null && _settings.AdaptRunesToPlayStyle)
+        {
+            var playStyle = PlayStyle.From(_styleGames, position);
+            var (adapted, swaps) = playStyle.Adapt(runes, _data.Runes);
+            runes = adapted;
+            changes = new ValueList<string>(swaps.Select(c => PlayStyle.Describe(c, _data.Runes)));
+        }
         var (style, ap) = ItemRecommender.UsualProfile(champ);
         var boots = build?.BootsShare.OrderByDescending(b => b.Value).Select(b => b.Key).FirstOrDefault() ?? 0;
-        return new ChampSelectView(champ.Id, champ.Name, roleLabel, state.Locked, page?.Setup ?? standard?.Page,
+        return new ChampSelectView(champ.Id, champ.Name, roleLabel, state.Locked, runes,
             page is null && standard is { } s ? $"standard {s.Style.ToLowerInvariant()} page" : source,
             new ValueList<int>(build?.Path.Take(3) ?? []), false)
         {
@@ -388,6 +401,7 @@ public partial class App : Application
             FullPath = new ValueList<int>((build?.Path ?? []).Append(boots).Where(id => id > 0)),
             RuneOrigin = page is not null ? RuneOrigin.Popular : standard is not null ? RuneOrigin.Standard : RuneOrigin.None,
             RuneSource = page is not null ? source : standard?.Style ?? "",
+            RuneChanges = changes,
         };
     }
 
@@ -433,6 +447,7 @@ public partial class App : Application
         var games = _games.LoadRecent();
         LoadRewards(games);
         _control?.ShowGames(games, openNewest: false);
+        RefreshPlayStyle();
         _control?.RefreshAccount();
         ImportRecentGames(userAsked: false);
     }
@@ -474,9 +489,25 @@ public partial class App : Application
         try { _games.Save(record); }
         catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { Log.Warn($"Saving game failed: {e.Message}"); return; }
         CountRewards(record);
+        RefreshPlayStyle();
         if (show) _control?.ShowGames(_games.LoadRecent(), openNewest: true);
         _control?.RecordRivalry(record);
         FetchMatchHistory(record);
+    }
+
+    /// <summary>Re-reads your newest saved games for the play style, off the UI thread.</summary>
+    private void RefreshPlayStyle()
+    {
+        string? account = _settings.MyRiotId;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var store = new GameRecordStore(_games.Root) { Account = account };
+                _styleGames = store.LoadAll(PlayStyle.MaxGames * 3);
+            }
+            catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { Log.Warn($"Reading games for the play style failed: {e.Message}"); }
+        });
     }
 
     private bool _importing;
@@ -501,7 +532,7 @@ public partial class App : Application
         if (!_data.IsLoaded) { if (userAsked) _control.ShowImportStatus("Still loading item data; try again in a moment.", busy: false); return; }
 
         _importing = true;
-        _control.ShowImportStatus("Fetching your recent games…", busy: true);
+        _control.ShowImportStatus($"Fetching your last {GameRecordStore.ImportCount} games (can take a couple of minutes)…", busy: true);
         var region = RiotRegion.Find(_settings.Region);
         var data = _data;
         var ct = _cts.Token;
@@ -511,12 +542,12 @@ public partial class App : Application
             try
             {
                 using var client = new RiotClient(key, region);
-                var found = await MatchImporter.ImportRecentAsync(client, me, data, _games.LoadRecent(), GameRecordStore.Keep, ct);
+                var found = await MatchImporter.ImportRecentAsync(client, me, data, _games.LoadAll(GameRecordStore.ImportCount * 2), GameRecordStore.ImportCount, ct);
                 foreach (var g in found) _games.Save(g);
                 status = found.Count == 0 ? $"Up to date ({DateTime.Now:HH:mm})." : $"Added {found.Count} game{(found.Count == 1 ? "" : "s")} from match history.";
                 await Dispatcher.InvokeAsync(() =>
                 {
-                    if (found.Count > 0) _control?.ShowGames(_games.LoadRecent(), openNewest: false);
+                    if (found.Count > 0) { _control?.ShowGames(_games.LoadRecent(), openNewest: false); RefreshPlayStyle(); }
                     foreach (var g in found) _control?.RecordRivalry(g);
                 });
             }
@@ -557,6 +588,7 @@ public partial class App : Application
                     await Dispatcher.InvokeAsync(() =>
                     {
                         _control?.ShowGames(_games.LoadRecent(), openNewest: false);
+                        RefreshPlayStyle(); // match history adds solo kills and exact roles
                         _control?.RecordRivalry(enriched);
                         CountRewards(enriched); // the definite result: a surprise win may count now
                     });

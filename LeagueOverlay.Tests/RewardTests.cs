@@ -82,7 +82,7 @@ public class RewardTests
     }
 
     [Fact]
-    public void Game_history_is_per_account_and_keeps_ten_games_each()
+    public void Game_history_is_per_account_shows_ten_games_and_keeps_more()
     {
         var root = Path.Combine(Path.GetTempPath(), "lo-games-" + Guid.NewGuid());
         try
@@ -101,7 +101,9 @@ public class RewardTests
             Assert.Equal(3, store.LoadRecent().Count);
             store.Account = null;
             Assert.Equal(GameRecordStore.Keep, store.LoadRecent().Count);
-            Assert.Equal(13, Directory.GetFiles(root, "*.json").Length);
+            Assert.Equal(15, Directory.GetFiles(root, "*.json").Length); // all kept (up to MaxStored) for the play style
+            store.Account = "Me#EUW";
+            Assert.Equal(12, store.LoadAll().Count);
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }

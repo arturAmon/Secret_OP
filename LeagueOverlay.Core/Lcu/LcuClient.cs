@@ -404,6 +404,8 @@ public sealed record ChampSelectView(
     public RuneOrigin RuneOrigin { get; init; } = RuneOrigin.None;
     /// <summary>For <see cref="RuneOrigin.Popular"/>: how many games and how often it won; for Standard: the build style it's for.</summary>
     public string RuneSource { get; init; } = "";
+    /// <summary>Minor runes swapped to fit your play style ("Bone Plating instead of Demolish: you die ..."); empty when unchanged.</summary>
+    public ValueList<string> RuneChanges { get; init; } = ValueList<string>.Empty;
 }
 
 /// <summary>Where a champion select rune page comes from.</summary>

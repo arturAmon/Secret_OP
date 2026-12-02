@@ -73,6 +73,9 @@ public sealed class Settings
     /// <summary>When applying a rune page and the client has no free page, replace the current page.</summary>
     public bool RunesReplaceCurrent { get; set; }
 
+    /// <summary>Swap a few minor runes of the suggested page to fit your play style (from your saved games).</summary>
+    public bool AdaptRunesToPlayStyle { get; set; } = true;
+
     /// <summary>Your own Riot ID ("Name#Tag"), for pulling your recent games. Filled in automatically from the first game the app sees.</summary>
     public string? MyRiotId { get; set; }
 

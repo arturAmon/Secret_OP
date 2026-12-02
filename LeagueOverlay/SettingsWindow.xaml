@@ -212,6 +212,8 @@
 
                     <TextBlock Text="Runes" Style="{StaticResource SectionTitle}"/>
                     <CheckBox x:Name="ReplaceRunesBox" Margin="0,4,0,0" Content="If no rune page is free, replace the current one when applying"/>
+                    <CheckBox x:Name="AdaptRunesBox" Margin="0,8,0,0" Content="Adapt suggested runes to my play style"
+                              ToolTip="Swaps up to 3 minor runes (never the keystone) based on how you play compared with your lane opponents, from your last 40 saved games. Needs at least 5 games."/>
 
                     <TextBlock Text="Surprise builds you turned off" Style="{StaticResource SectionTitle}"/>
                     <DockPanel LastChildFill="True">

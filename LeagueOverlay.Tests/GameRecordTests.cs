@@ -88,7 +88,7 @@ public class GameRecordTests
     }
 
     [Fact]
-    public void Store_round_trips_and_keeps_only_the_last_ten()
+    public void Store_round_trips_shows_the_last_ten_and_keeps_more()
     {
         var root = Path.Combine(Path.GetTempPath(), "lo_games_" + Guid.NewGuid().ToString("N"));
         try
@@ -99,7 +99,9 @@ public class GameRecordTests
 
             var loaded = store.LoadRecent();
             Assert.Equal(10, loaded.Count);
-            Assert.Equal(10, Directory.GetFiles(root).Length);
+            Assert.Equal(12, Directory.GetFiles(root).Length); // kept up to MaxStored, for the play style
+            Assert.Equal(12, store.LoadAll().Count);
+            Assert.Equal(5, store.LoadAll(5).Count);
             Assert.Equal(new DateTime(2026, 11, 1).AddHours(11), loaded[0].EndedAt); // newest first
             Assert.Equal(record.Build.Select(s => (s.ItemName, s.Match)), loaded[0].Build.Select(s => (s.ItemName, s.Match)));
             Assert.Equal(record.Timeline.Gold.Count, loaded[0].Timeline.Gold.Count);

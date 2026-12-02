@@ -29,6 +29,7 @@ A small Windows companion app for League of Legends: an in-game overlay plus a w
   - your build next to what the overlay suggested
   - lighthearted titles for what you did well
   - your runes: what each one did, compared with what it usually does, and alternatives that would probably have done more
+- Runes adapted to your play style: from your saved games (up to 500 per account; your last 40 are fetched from Riot), the app sees whether you die more, fight more, farm more or roam more than your lane opponents, and swaps up to 3 minor runes of the suggested page to fit (never the keystone). Turn it off in Settings > Runes
 - A shareable image of any game, with the items you built, to paste into Discord
 
 **Surprise build mode**

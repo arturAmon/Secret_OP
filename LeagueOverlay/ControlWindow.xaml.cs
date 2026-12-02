@@ -469,7 +469,8 @@ public partial class ControlWindow : Window
         RuneOriginText.Text = tag;
         RuneOriginText.Foreground = color;
         RuneOriginTag.BorderBrush = color;
-        RunesText.Text = text;
+        RunesText.Text = view.RuneChanges.Count == 0 ? text
+            : text + "\n\nAdapted to your play style (from your saved games):\n" + string.Join("\n", view.RuneChanges.Select(c => "• " + c));
     }
 
     /// <summary>What happened to the shop item set sent on lock-in.</summary>

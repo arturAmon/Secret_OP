@@ -199,12 +199,18 @@ public sealed class GameRecorder
 }
 
 /// <summary>
-/// The last <see cref="Keep"/> games of each account, one JSON file each. <see cref="Account"/> (the account logged into
-/// the League client) decides whose games <see cref="LoadRecent"/> returns; games without a known player show for everyone.
+/// Your games, one JSON file each: the newest <see cref="MaxStored"/> of each account are kept (for your play style),
+/// History shows the last <see cref="Keep"/>. <see cref="Account"/> (the account logged into the League client) decides
+/// whose games are returned; games without a known player show for everyone.
 /// </summary>
 public sealed class GameRecordStore(string root)
 {
+    /// <summary>Games shown in History.</summary>
     public const int Keep = 10;
+    /// <summary>Your most recent games fetched from match history when importing (enough for the play style).</summary>
+    public const int ImportCount = 40;
+    /// <summary>Games kept on disk per account (~50 KB each).</summary>
+    public const int MaxStored = 500;
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = false };
 
     public static string DefaultRoot =>
@@ -225,14 +231,18 @@ public sealed class GameRecordStore(string root)
         var path = Path.Combine(Root, $"{record.EndedAt:yyyyMMdd-HHmmss}-{safeChamp}.json");
         File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(record, Json));
         File.Move(path + ".tmp", path, overwrite: true);
-        // Keep the newest games of this game's account.
+        // Keep the newest games of this game's account (reading every file only once there can be too many).
+        if (Files().Count() <= MaxStored) return;
         string? owner = record.Me?.Key;
-        foreach (var (old, _) in ReadAll().Where(x => owner is null ? x.Record.Me is null : x.Record.Me is { } m && RiotIds.Same(m.Key, owner)).Skip(Keep))
+        foreach (var (old, _) in ReadAll().Where(x => owner is null ? x.Record.Me is null : x.Record.Me is { } m && RiotIds.Same(m.Key, owner)).Skip(MaxStored))
             try { File.Delete(old); } catch (IOException) { }
     }
 
     /// <summary>Newest first. Files that can't be read (e.g. from an older version) are skipped.</summary>
     public List<GameRecord> LoadRecent() => ReadAll().Select(x => x.Record).Where(g => Belongs(g, Account)).Take(Keep).ToList();
+
+    /// <summary>The newest <paramref name="max"/> kept games of <see cref="Account"/> (all by default), newest first. Files are read only as needed.</summary>
+    public List<GameRecord> LoadAll(int max = int.MaxValue) => ReadAll().Select(x => x.Record).Where(g => Belongs(g, Account)).Take(max).ToList();
 
     private IEnumerable<(string Path, GameRecord Record)> ReadAll()
     {

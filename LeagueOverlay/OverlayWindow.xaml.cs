@@ -382,6 +382,15 @@ public partial class OverlayWindow : Window
             if (view.Runes is { } page && _runes.IsLoaded)
             {
                 ChampSelectPanel.Children.Add(RunePanel.Page(page, _runes, _icons, Muted));
+                if (view.RuneChanges.Count > 0)
+                {
+                    ChampSelectPanel.Children.Add(new TextBlock
+                    {
+                        Text = "ADAPTED TO YOUR PLAY STYLE", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = Accent, Margin = new Thickness(0, 8, 0, 2),
+                    });
+                    foreach (var change in view.RuneChanges)
+                        ChampSelectPanel.Children.Add(new TextBlock { Text = "• " + change, FontSize = 10.5, Foreground = Muted, TextWrapping = TextWrapping.Wrap });
+                }
                 // The last result stays under the button while it's still the same page.
                 if (ApplyRunes is not null)
                     ChampSelectPanel.Children.Add(ApplyRunesButton(page, $"{view.ChampionId}|{string.Join(",", page.Perks)}"));

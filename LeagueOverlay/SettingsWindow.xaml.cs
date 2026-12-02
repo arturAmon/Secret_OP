@@ -58,6 +58,7 @@ public partial class SettingsWindow : Window
 
         MyAccountText.Text = settings.MyRiotId is { } me ? $"{me}  (from the League client)" : "Not known yet: open the League client and the app picks up your account.";
         ReplaceRunesBox.IsChecked = settings.RunesReplaceCurrent;
+        AdaptRunesBox.IsChecked = settings.AdaptRunesToPlayStyle;
         if (LeagueOverlay.Core.History.RiotIds.Split(settings.Rival) is { } rivalId)
         {
             RivalNameBox.Text = rivalId.Name;
@@ -179,6 +180,7 @@ public partial class SettingsWindow : Window
         RivalChanged = !LeagueOverlay.Core.History.RiotIds.Same(rival, _settings.Rival ?? "") && !(rival.Length == 0 && _settings.Rival is null);
         _settings.Rival = rival.Length == 0 ? null : rival;
         _settings.RunesReplaceCurrent = ReplaceRunesBox.IsChecked == true;
+        _settings.AdaptRunesToPlayStyle = AdaptRunesBox.IsChecked == true;
         var picksBefore = _settings.SurprisePicks;
         _settings.SurprisePickAnyMastery = SurpriseMasteryBox.SelectedIndex == 1;
         _settings.SurprisePickEven = SurpriseOddsBox.SelectedIndex == 1;

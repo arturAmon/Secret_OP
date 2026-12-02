@@ -34,6 +34,12 @@ Those show everything except the build comparison, since the app wasn't there to
 anything. The app learns your Riot ID from your first game with it running, or you can
 enter it in Settings.
 
+Runes that fit how you play: the app keeps up to 500 of your games per account (with an
+API key it fetches your last 40 from Riot). From those it sees whether you tend to die more,
+fight more, farm more or roam more than your lane opponents, and swaps up to 3 minor runes
+of the suggested page in champion select to suit you, with the reason for each swap. The
+keystone and trees stay as high-ranked players run them. Turn it off in Settings > Runes.
+
 
 Getting started
 ---------------
