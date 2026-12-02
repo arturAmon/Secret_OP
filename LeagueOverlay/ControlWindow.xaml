@@ -134,6 +134,8 @@
                 <WrapPanel x:Name="ChampSelectStarter"/>
                 <TextBlock x:Name="BuildLabel" Text="Build" Margin="0,8,0,4" FontSize="11" Foreground="{StaticResource MutedBrush}"/>
                 <WrapPanel x:Name="BuildItems"/>
+                <!-- Other common ways to build the champion (AP Ezreal next to AD Ezreal) -->
+                <StackPanel x:Name="AltBuilds"/>
                 <StackPanel x:Name="SurpriseButtons" Orientation="Horizontal" Margin="0,8,0,0" Visibility="Collapsed">
                     <Button x:Name="RerollButton" Content="Reroll" Click="Reroll_Click" ToolTip="Pick a different surprise build (items and runes) for this game"/>
                     <Button x:Name="BlockButton" Content="Don't suggest this again" Margin="6,0,0,0" Click="Block_Click"

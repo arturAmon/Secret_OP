@@ -384,6 +384,16 @@ public partial class ControlWindow : Window
         var build = view.Surprise && !view.Locked ? ValueList<int>.Empty : view.FullPath;
         foreach (int id in build) BuildItems.Children.Add(Icon(id, 1));
         BuildLabel.Visibility = build.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        BuildLabel.Text = !view.Surprise && view.MainBuild is { } main ? $"Build · {main.Summary}" : "Build";
+        AltBuilds.Children.Clear();
+        if (!view.Surprise)
+            foreach (var alt in view.AlternativeBuilds)
+            {
+                AltBuilds.Children.Add(new TextBlock { Text = $"Also played: {alt.Summary}", Margin = new Thickness(0, 8, 0, 4), FontSize = 11, Foreground = (Brush)FindResource("MutedBrush") });
+                var row = new WrapPanel();
+                foreach (int id in alt.Path) row.Children.Add(Icon(id, 1));
+                AltBuilds.Children.Add(row);
+            }
     }
 
     // ---- updates, patch changes, shared builds ----

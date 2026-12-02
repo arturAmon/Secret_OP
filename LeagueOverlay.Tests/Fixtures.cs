@@ -62,6 +62,13 @@ public static class Fixtures
         Item(3172, "Gunmetal Greaves", 1100, 0, "<attention>40%</attention> Attack Speed", "AttackSpeed,LifeSteal,NonbootsMovement", "3006", depth: 3),
         Item(3020, "Sorcerer's Shoes", 1100, 800, S((12, "Magic Penetration"), (45, "Move Speed")), "Boots,MagicPenetration", "1001", depth: 2),
 
+        // % penetration items: the shop allows one of each kind, though their passives have different names.
+        Item(3036, "Lord Dominik's Regards", 3100, 1100, S((35, "Attack Damage")) + "<br><attention>35%</attention> Armor Penetration<br><attention>25%</attention> Critical Strike Chance",
+            "Damage,ArmorPenetration,CriticalStrike", "1037,1018", depth: 2, passive: "Giant Slayer"),
+        Item(3135, "Void Staff", 3000, 1000, S((95, "Ability Power")) + "<br><attention>40%</attention> Magic Penetration", "SpellDamage,MagicPenetration", "1058", depth: 2),
+        Item(3137, "Cryptbloom", 2850, 850, S((75, "Ability Power")) + "<br><attention>30%</attention> Magic Penetration", "SpellDamage,MagicPenetration", "1058", depth: 2,
+            passive: "Life from Death"),
+        Item(3513, "Eye of the Herald", 0, 0, "", "Trinket,Active"),
         Item(3031, "Infinity Edge", 3500, 725, S((75, "Attack Damage")) + "<br><attention>25%</attention> Critical Strike Chance", "Damage,CriticalStrike", "1038,1037,1018", depth: 2),
         Item(3033, "Mortal Reminder", 3000, 1325, S((35, "Attack Damage")) + "<br><attention>30%</attention> Armor Penetration<br><attention>25%</attention> Critical Strike Chance",
             "Damage,ArmorPenetration", "3123,1037", depth: 3, passive: "Grievous Wounds", extra: "applies 40% Wounds"),

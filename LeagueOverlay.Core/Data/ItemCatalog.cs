@@ -42,10 +42,16 @@ public sealed class ItemInfo
     public bool AppliesWounds => Text.Contains("Wounds", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Groups this item can't share with another completed item: its named passives, plus one shared
-    /// anti-heal group (anti-heal doesn't stack, and not every anti-heal item names its passive the same).
+    /// Groups this item can't share with another completed item: its named passives, plus groups the shop enforces
+    /// without a shared passive name: anti-heal (not every anti-heal item names its passive the same), % armor
+    /// penetration (Last Whisper items: Lord Dominik's, Mortal Reminder, Serylda's) and % magic penetration
+    /// (Blighting Jewel items: Void Staff, Cryptbloom).
     /// </summary>
-    public IReadOnlySet<string> UniqueGroups => _uniqueGroups ??= AppliesWounds ? Passives.Append("(anti-heal)").ToHashSet() : Passives;
+    public IReadOnlySet<string> UniqueGroups => _uniqueGroups ??= Passives
+        .Concat(AppliesWounds ? ["(anti-heal)"] : [])
+        .Concat(Get(Stat.ArmorPenPercent) > 0 ? ["(armor penetration %)"] : [])
+        .Concat(Get(Stat.MagicPenPercent) > 0 ? ["(magic penetration %)"] : [])
+        .ToHashSet();
     private IReadOnlySet<string>? _uniqueGroups;
 
     public double Get(Stat s) => Stats.TryGetValue(s, out var v) ? v : 0;

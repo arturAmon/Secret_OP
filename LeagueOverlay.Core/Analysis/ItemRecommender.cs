@@ -64,7 +64,7 @@ public static class ItemRecommender
 
     public const int LaneSwing = 500; // lead/deficit (gold-equivalent) before the lane state changes priorities
 
-    public const int FarsightId = 3363, OracleLensId = 3364;
+    public const int FarsightId = 3363, OracleLensId = 3364, BasicBootsId = 1001;
     public const int FarsightLevel = 9;
     /// <summary>Fallback for the sweeper reminder if the support item's upgrade can't be seen.</summary>
     public const double SweeperFallbackSeconds = 6 * 60;
@@ -84,6 +84,9 @@ public static class ItemRecommender
         itemId = 0;
         bool Owns(int id) => me.Items.Any(i => i.ItemID == id);
         string Name(int id, string fallback) => items.Get(id)?.Name ?? fallback;
+        // Carrying the Eye of the Herald: it sits in the trinket slot until used, then your trinket comes back.
+        // Nothing to swap meanwhile (it would look like you lost your Oracle Lens or Farsight).
+        if (HoldsObjectiveItem(me, items)) return null;
         switch (me.Position?.ToUpperInvariant())
         {
             case "MIDDLE" or "BOTTOM" when me.Level >= FarsightLevel && !Owns(FarsightId):
@@ -103,12 +106,21 @@ public static class ItemRecommender
         }
     }
 
+    /// <summary>" in AP builds" when the champion is commonly built more than one way, else "".</summary>
+    private static string InStyle(ChampionBuild b) => b.IsVariant && b.Style is { } s ? $" in {s} builds" : "";
+
+    /// <summary>An item that temporarily takes the trinket slot (Eye of the Herald): a trinket without vision.</summary>
+    public static bool HoldsObjectiveItem(Player me, ItemCatalog items) => me.Items.Any(i =>
+        items.Get(i.ItemID) is { } info ? info.Tags.Contains("Trinket") && !info.Tags.Contains("Vision")
+            : (i.DisplayName ?? "").Contains("Herald", StringComparison.OrdinalIgnoreCase));
+
     /// <param name="darkSealFull">Dark Seal has full Glory (from <see cref="StackTracker"/>): remind AP champions to upgrade it.</param>
     /// <param name="surprise">Surprise build mode: follow this plan instead of the usual suggestions.</param>
+    /// <param name="boots">Boots you have including the bot lane quest slot the live API hides (<see cref="QuestBootsTracker"/>); null = from the inventory only.</param>
     public static ItemAdvice Recommend(LiveGame game, StaticData data, int? myLaneScore = null, ChampionBuild? popular = null,
-        bool darkSealFull = false, SurprisePlan? surprise = null)
+        bool darkSealFull = false, SurprisePlan? surprise = null, BootsState? boots = null)
     {
-        var advice = RecommendItems(game, data, myLaneScore, popular, darkSealFull, surprise);
+        var advice = RecommendItems(game, data, myLaneScore, popular, darkSealFull, surprise, boots);
         // Start of the game: the starting items, and a warning if nothing was bought. Takes priority over other reminders.
         if (game.Me is { } me && data.IsLoaded && data.Champion(me.ChampionKey) is { } champ)
         {
@@ -122,7 +134,7 @@ public static class ItemRecommender
     }
 
     private static ItemAdvice RecommendItems(LiveGame game, StaticData data, int? myLaneScore, ChampionBuild? popular,
-        bool darkSealFull, SurprisePlan? surprise)
+        bool darkSealFull, SurprisePlan? surprise, BootsState? bootsState)
     {
         if (game.Me is not { } me || game.ActivePlayer is not { } active) return ItemAdvice.None;
         var reminder = TrinketReminder(game, me, data.Items, out int reminderItem);
@@ -142,18 +154,20 @@ public static class ItemRecommender
         }
 
         if (surprise is not null && string.Equals(surprise.ChampionKey, champ.Id, StringComparison.OrdinalIgnoreCase))
-            return SurpriseAdvice(surprise, me, active, items, reminder, reminderItemId);
+            return SurpriseAdvice(surprise, me, active, items, reminder, reminderItemId, bootsState);
         var threats = AnalyzeThreats(GoldAnalyzer.Enemies(game), data);
         var weights = Weights(style, ap, myLaneScore);
         bool squishy = style is BuildStyle.Marksman or BuildStyle.Mage or BuildStyle.AdAssassin or BuildStyle.Enchanter;
 
         var ownedIds = me.Items.SelectMany(i => Enumerable.Repeat(i.ItemID, Math.Max(1, i.Count))).ToList();
+        // Boots in the hidden bot lane quest slot still count toward upgrading them.
+        if (bootsState == BootsState.Basic && !me.Items.Any(i => items.Get(i.ItemID) is { IsBoots: true })) ownedIds.Add(BasicBootsId);
         var ownedCompleted = me.Items.Select(i => items.Get(i.ItemID)).OfType<ItemInfo>().Where(i => i.IsCompleted).ToList();
         var ownedNames = ownedCompleted.Select(i => i.Name).ToHashSet();
         var ownedGroups = ownedCompleted.SelectMany(i => i.UniqueGroups).ToHashSet();
         // Checked on the raw inventory: the bot lane role quest moves boots to their own slot and can upgrade them
         // into ids Data Dragon doesn't list, which ownedCompleted would miss.
-        bool hasBoots = me.Items.Any(items.IsUpgradedBoots);
+        bool hasBoots = me.Items.Any(items.IsUpgradedBoots) || bootsState == BootsState.Upgraded;
 
         Scored Score(ItemInfo item)
         {
@@ -183,7 +197,7 @@ public static class ItemRecommender
             {
                 if (items.Get(popular.Path[step]) is not { InShop: true } item || !Allowed(item)) continue;
                 core = Score(item);
-                coreReason = $"Most common {Ordinal(step + 1)} item · {Pct(popular.PathShare[step])} of {popular.Games:N0} games";
+                coreReason = $"Most common {Ordinal(step + 1)} item{InStyle(popular)} · {Pct(popular.PathShare[step])} of {popular.Games:N0} games";
             }
             if (core is null)
             {
@@ -193,7 +207,7 @@ public static class ItemRecommender
                 if (item is not null)
                 {
                     core = Score(item);
-                    coreReason = $"Built in {Pct(share)} of {popular.Games:N0} games";
+                    coreReason = $"Built in {Pct(share)} of {popular.Games:N0} games{InStyle(popular)}";
                 }
             }
         }
@@ -270,7 +284,8 @@ public static class ItemRecommender
     }
 
     /// <summary>Surprise mode: the next item of the plan you don't own yet, plus the plan's boots if you have none.</summary>
-    private static ItemAdvice SurpriseAdvice(SurprisePlan plan, Player me, ActivePlayer active, ItemCatalog items, string? reminder, int? reminderItemId)
+    private static ItemAdvice SurpriseAdvice(SurprisePlan plan, Player me, ActivePlayer active, ItemCatalog items, string? reminder, int? reminderItemId,
+        BootsState? bootsState)
     {
         var owned = me.Items.Select(i => items.Get(i.ItemID)).OfType<ItemInfo>().Where(i => i.IsCompleted).ToList();
         var ownedNames = owned.Select(i => i.Name).ToHashSet();
@@ -284,7 +299,7 @@ public static class ItemRecommender
                 core = Rec(item, $"Surprise build: {plan.Title} · item {i + 1} of {plan.Path.Count}");
 
         var situational = new List<Recommendation>();
-        if (!me.Items.Any(items.IsUpgradedBoots) && items.Get(plan.Boots) is { } boots) situational.Add(Rec(boots, "Surprise build boots"));
+        if (!me.Items.Any(items.IsUpgradedBoots) && bootsState != BootsState.Upgraded && items.Get(plan.Boots) is { } boots) situational.Add(Rec(boots, "Surprise build boots"));
         if (core is null && reminder is null) reminder = $"Surprise build complete: you're a full {plan.Title}!";
 
         string? buyNow = null;

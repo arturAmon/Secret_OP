@@ -32,6 +32,8 @@ public partial class App : Application
     private RewardProgress _rewards = new();
     private DateTime _accountCheckedAt = DateTime.MinValue;
     private readonly StackTracker _stacks = new();
+    // Bot lane boots in the quest slot, which the live game API doesn't report.
+    private readonly QuestBootsTracker _questBoots = new();
     // Surprise build: one plan per game (and champion) until rerolled.
     private readonly SurpriseSession _surprise = new();
     // The shop item set already sent for this lock-in (champion + plan), so it's written once.
@@ -191,7 +193,7 @@ public partial class App : Application
                 else _surprise.NoGame();
                 var (state, snapshot, finished, matchup, duel) = game is null ? (null, null, FinishGame(), null, null) : await Task.Run(() =>
                 {
-                    var s = OverlayState.Build(game, current, _settings.LevelWeight, popular, _stacks, surprise);
+                    var s = OverlayState.Build(game, current, _settings.LevelWeight, popular, _stacks, surprise, _questBoots);
                     var mine = game.Me is { } m && current.Champion(m.ChampionKey) is { Key: > 0 } c ? library?.For(c.Key, m.BuildPosition) : null;
                     var players = RecordedPlayer.AllFrom(game, current.Items);
                     double minutes = (game.GameData?.GameTime ?? 0) / 60;
@@ -402,7 +404,13 @@ public partial class App : Application
             RuneOrigin = page is not null ? RuneOrigin.Popular : standard is not null ? RuneOrigin.Standard : RuneOrigin.None,
             RuneSource = page is not null ? source : standard?.Style ?? "",
             RuneChanges = changes,
+            MainBuild = build is { IsVariant: true } ? Option(build) : null,
+            AlternativeBuilds = new ValueList<BuildOption>((build?.Alternatives ?? []).Select(Option)),
         };
+
+        // A way of building as shown in champion select: its items, then its most common boots.
+        static BuildOption Option(ChampionBuild b) => new(b.Style ?? "Other", b.StyleShare, b.WinRate, b.Games,
+            new ValueList<int>(b.Path.Append(b.BootsShare.OrderByDescending(x => x.Value).Select(x => x.Key).FirstOrDefault()).Where(id => id > 0)));
     }
 
     /// <summary>
@@ -413,7 +421,7 @@ public partial class App : Application
     {
         if (view.FullPath.Count == 0 && view.Starter.Count == 0) return;
         if (_data.Champion(view.ChampionId) is not { Key: > 0 } champ) return;
-        string key = $"{view.ChampionId}|{view.Source}|{string.Join(",", view.FullPath)}";
+        string key = $"{view.ChampionId}|{view.Source}|{string.Join(",", view.FullPath)}|{view.AlternativeBuilds.Count}";
         if (key == _itemSetKey) return;
         _itemSetKey = key;
         string title = view.Surprise ? view.Source : $"{view.ChampionName}{(view.Position is { } p ? " " + p : "")}";
@@ -422,9 +430,12 @@ public partial class App : Application
         var blocks = new List<(string, IReadOnlyList<int>)>
         {
             ("Start", view.Starter.ToList()),
-            (view.Surprise ? $"Surprise build: {view.Source}" : "Most common build", core),
+            (view.Surprise ? $"Surprise build: {view.Source}" : view.MainBuild is { } main ? $"Most common build: {main.Summary}" : "Most common build", core),
             ("Boots", boots),
         };
+        // Other common ways to build the champion, each in its own block.
+        foreach (var alt in view.AlternativeBuilds)
+            blocks.Add(($"Also played: {alt.Summary}", alt.Path.ToList()));
         string result = await _lcu.ApplyItemSetAsync(title, champ.Key, blocks, ct);
         _control?.ShowItemSetStatus(result);
     }
@@ -626,7 +637,7 @@ public partial class App : Application
         var root = BuildStore.DefaultRoot;
         BuildStore.Prune(root, region.Platform, previous is null ? [patch] : [patch, previous]);
         var library = new BuildLibrary(BuildStore.Load(root, region.Platform, patch),
-            previous is null ? null : BuildStore.Load(root, region.Platform, previous));
+            previous is null ? null : BuildStore.Load(root, region.Platform, previous), _data.Items);
         library.Changes = _patchChanges; // last patch's games only for what this patch didn't change
         _library = library; // games already collected are used even without a key
 

@@ -406,6 +406,17 @@ public sealed record ChampSelectView(
     public string RuneSource { get; init; } = "";
     /// <summary>Minor runes swapped to fit your play style ("Bone Plating instead of Demolish: you die ..."); empty when unchanged.</summary>
     public ValueList<string> RuneChanges { get; init; } = ValueList<string>.Empty;
+    /// <summary>How the shown build is built ("AD", ...) when the champion is commonly built more than one way, else null.</summary>
+    public BuildOption? MainBuild { get; init; }
+    /// <summary>The other common ways to build the champion (AP Ezreal next to AD Ezreal).</summary>
+    public ValueList<BuildOption> AlternativeBuilds { get; init; } = ValueList<BuildOption>.Empty;
+}
+
+/// <summary>One common way to build a champion: its style, share of games, win rate and item path (boots last).</summary>
+public sealed record BuildOption(string Style, double Share, double WinRate, int Games, ValueList<int> Path)
+{
+    /// <summary>"AP · 38% of games, 54% won".</summary>
+    public string Summary => $"{Style} · {Share:P0} of games, {WinRate:P0} won";
 }
 
 /// <summary>Where a champion select rune page comes from.</summary>

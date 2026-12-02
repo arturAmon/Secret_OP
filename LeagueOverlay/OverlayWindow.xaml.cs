@@ -427,7 +427,11 @@ public partial class OverlayWindow : Window
 
             if (view.Items.Count > 0)
             {
-                ChampSelectPanel.Children.Add(new TextBlock { Text = view.Surprise ? "BUILD" : "USUAL FIRST ITEMS", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = Muted, Margin = new Thickness(0, 10, 0, 4) });
+                ChampSelectPanel.Children.Add(new TextBlock
+                {
+                    Text = view.Surprise ? "BUILD" : view.MainBuild is { } main ? $"USUAL FIRST ITEMS · {main.Style} {main.Share:P0}".ToUpperInvariant() : "USUAL FIRST ITEMS",
+                    FontSize = 10, FontWeight = FontWeights.Bold, Foreground = Muted, Margin = new Thickness(0, 10, 0, 4),
+                });
                 var items = new WrapPanel();
                 foreach (int id in view.Items)
                     items.Children.Add(new Border
@@ -437,6 +441,20 @@ public partial class OverlayWindow : Window
                     });
                 ChampSelectPanel.Children.Add(items);
             }
+            // Other common ways to build the champion (AP Ezreal next to AD Ezreal).
+            if (!view.Surprise)
+                foreach (var alt in view.AlternativeBuilds)
+                {
+                    ChampSelectPanel.Children.Add(new TextBlock { Text = $"ALSO PLAYED · {alt.Summary}".ToUpperInvariant(), FontSize = 10, FontWeight = FontWeights.Bold, Foreground = Muted, Margin = new Thickness(0, 8, 0, 4) });
+                    var row = new WrapPanel();
+                    foreach (int id in alt.Path.Take(3))
+                        row.Children.Add(new Border
+                        {
+                            Width = 26, Height = 26, CornerRadius = new CornerRadius(3), ClipToBounds = true, Margin = new Thickness(0, 0, 4, 0),
+                            Background = IconBackground, ToolTip = _itemName?.Invoke(id), Child = new Image { Source = _icons.Item(id) },
+                        });
+                    ChampSelectPanel.Children.Add(row);
+                }
             ChampSelectPanel.Children.Add(new TextBlock
             {
                 Text = view.Locked ? "The build is in the in-game shop (Secret OP item set)."

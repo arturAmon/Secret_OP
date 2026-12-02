@@ -245,6 +245,28 @@ public sealed record ChampionBuild(
     public IReadOnlyList<int> Starter { get; init; } = [];
     public double StarterShare { get; init; }
 
+    /// <summary>How these games were built ("AP", "AD", "Lethality", "Tank", see <see cref="BuildStyles"/>); null when unknown.</summary>
+    public string? Style { get; init; }
+    /// <summary>Share of the champion's games (in the role) built this way; 1 when it's the only way it's played.</summary>
+    public double StyleShare { get; init; } = 1;
+    /// <summary>Other ways the champion is commonly built (AP Ezreal next to AD Ezreal), most played first.</summary>
+    public IReadOnlyList<ChampionBuild> Alternatives { get; init; } = [];
+    /// <summary>This is one of several common ways to build the champion.</summary>
+    public bool IsVariant => StyleShare < 1;
+
+    /// <summary>
+    /// The way of building that fits the items you already have (you started AP on Ezreal: the AP build), by how often
+    /// each build buys them. This build when nothing points elsewhere.
+    /// </summary>
+    public ChampionBuild Matching(IEnumerable<int> ownedItemIds)
+    {
+        if (Alternatives.Count == 0) return this;
+        var owned = ownedItemIds.Where(id => id > 0).ToHashSet();
+        double Fit(ChampionBuild b) => owned.Sum(b.Share);
+        var best = Alternatives.MaxBy(Fit)!;
+        return Fit(best) > Fit(this) + 0.2 ? best : this;
+    }
+
     public static ChampionBuild? From(IReadOnlyList<BuildRecord> builds, string? position, string patch)
     {
         if (builds.Count == 0) return null;
@@ -279,6 +301,33 @@ public sealed record ChampionBuild(
 }
 
 /// <summary>
+/// The broad way a game was built, from its first three finished items: "AP", "Tank", "Lethality" or "AD".
+/// Lets champions with several common builds (AP or AD Ezreal, lethality or on-hit Varus) show each one.
+/// </summary>
+public static class BuildStyles
+{
+    /// <summary>A way of building counts as common from this share of the champion's games (and <see cref="BuildLibrary.MinGames"/> games).</summary>
+    public const double MinShare = 0.20;
+
+    public static string? Of(IReadOnlyList<int> items, ItemCatalog catalog)
+    {
+        double ap = 0, ad = 0, lethality = 0, tank = 0;
+        foreach (var info in items.Take(3).Select(catalog.Get).OfType<ItemInfo>())
+        {
+            ap += info.Get(Stat.AbilityPower) / 80 + info.Get(Stat.MagicPenPercent) / 30 + info.Get(Stat.MagicPenFlat) / 15;
+            ad += info.Get(Stat.AttackDamage) / 40 + info.Get(Stat.CritChance) / 25 + info.Get(Stat.AttackSpeed) / 30 + info.Get(Stat.ArmorPenPercent) / 30;
+            lethality += info.Get(Stat.Lethality) / 15;
+            tank += info.Get(Stat.Health) / 350 + info.Get(Stat.Armor) / 40 + info.Get(Stat.MagicResist) / 40;
+        }
+        double damage = Math.Max(ap, ad + lethality);
+        if (damage == 0 && tank == 0) return null;
+        if (tank > damage * 1.5) return "Tank";
+        if (ap > ad + lethality) return "AP";
+        return lethality >= ad * 0.5 ? "Lethality" : "AD";
+    }
+}
+
+/// <summary>
 /// Popular builds for the current patch, topped up with the previous patch while the current one has few games
 /// (for example on the first days of a new patch).
 /// </summary>
@@ -293,10 +342,14 @@ public sealed class BuildLibrary
     public BuildStore Current { get; }
     public BuildStore? Previous { get; }
 
-    public BuildLibrary(BuildStore current, BuildStore? previous)
+    /// <summary>Item stats, to tell the common ways of building a champion apart; null = one build per champion.</summary>
+    public ItemCatalog? Items { get; }
+
+    public BuildLibrary(BuildStore current, BuildStore? previous, ItemCatalog? items = null)
     {
         Current = current;
         Previous = previous;
+        Items = items is { ById.Count: > 0 } ? items : null;
     }
 
     private int _changesVersion;
@@ -388,7 +441,28 @@ public sealed class BuildLibrary
         }
     }
 
-    private ChampionBuild? Compute(int champ, string? position) => Pick(champ, position, _ => true, ChampionBuild.From, ItemsUnchanged);
+    private ChampionBuild? Compute(int champ, string? position) => Pick(champ, position, _ => true, MakeBuild, ItemsUnchanged);
+
+    /// <summary>
+    /// The build from these games. When the champion is commonly built more than one way (each way in at least
+    /// <see cref="BuildStyles.MinShare"/> of games), the most played way's build, with the others as alternatives,
+    /// so an AP and an AD path never get mixed into one.
+    /// </summary>
+    private ChampionBuild? MakeBuild(IReadOnlyList<BuildRecord> builds, string? position, string patch)
+    {
+        var all = ChampionBuild.From(builds, position, patch);
+        if (all is null || Items is not { } catalog) return all;
+        var styles = builds.GroupBy(b => BuildStyles.Of(b.Items, catalog)).Where(g => g.Key is not null)
+            .Select(g => (Style: g.Key!, Games: g.ToList())).OrderByDescending(g => g.Games.Count).ThenBy(g => g.Style).ToList();
+        if (styles.Count == 0) return all;
+        var common = styles.Where(g => g.Games.Count >= MinGames && g.Games.Count >= builds.Count * BuildStyles.MinShare).ToList();
+        if (common.Count < 2) return all with { Style = styles[0].Style };
+        var variants = common.Select(g => ChampionBuild.From(g.Games, position, patch)! with
+        {
+            Style = g.Style, StyleShare = g.Games.Count / (double)builds.Count,
+        }).ToList();
+        return variants[0] with { Alternatives = variants.Skip(1).ToList() };
+    }
 
     /// <param name="stillValid">Which previous-patch builds still apply (no changed items / runes in them).</param>
     private T? Pick<T>(int champ, string? position, Func<BuildRecord, bool> usable, Func<IReadOnlyList<BuildRecord>, string?, string, T?> make,
