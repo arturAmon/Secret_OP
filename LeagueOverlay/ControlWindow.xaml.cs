@@ -16,6 +16,8 @@ public partial class ControlWindow : Window
     private readonly OverlayWindow _overlay;
     private readonly IconCache _icons;
     private HistorySnapshot? _pendingHistory;
+    // Live cards not drawn while the window is minimized (they change every read): drawn on restore.
+    private (LaneMatchup? Matchup, RivalDuel? Duel)? _pendingLive;
     private readonly HistoryView _historyView;
     private StaticData _data = StaticData.Empty;
     private readonly RivalryLog _rivalry = new(RivalryLog.DefaultPath);
@@ -69,7 +71,12 @@ public partial class ControlWindow : Window
         PickModeBox.SelectedIndex = (int)_settings.PickMode;
         _icons.IconLoaded += Graph.InvalidateVisual;
         // No point drawing the graph while minimised; catch up when the window comes back.
-        StateChanged += (_, _) => { if (WindowState != WindowState.Minimized && _pendingHistory is { } h) ShowHistory(h); };
+        StateChanged += (_, _) =>
+        {
+            if (WindowState == WindowState.Minimized) return;
+            if (_pendingHistory is { } h) ShowHistory(h);
+            if (_pendingLive is { } live) { _pendingLive = null; ShowMatchup(live.Matchup); ShowRivalLive(live.Duel); }
+        };
         RefreshHotkeys();
         RefreshStatus();
         if (System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version is { } v) VersionRun.Text = $"  v{v.ToString(3)}";
@@ -513,6 +520,7 @@ public partial class ControlWindow : Window
     /// <summary>You vs your rival in the current game; null (rival not in it) hides the card.</summary>
     public void ShowRivalLive(RivalDuel? duel)
     {
+        if (WindowState == WindowState.Minimized) { _pendingLive = (_pendingLive?.Matchup, duel); return; }
         RivalHost.Visibility = duel is null ? Visibility.Collapsed : Visibility.Visible;
         RivalHost.Content = duel is null ? null : _historyView.DuelView(duel, live: true);
     }
@@ -586,6 +594,7 @@ public partial class ControlWindow : Window
     /// <summary>You vs your lane opponent in the current game; null hides the card.</summary>
     public void ShowMatchup(LaneMatchup? matchup)
     {
+        if (WindowState == WindowState.Minimized) { _pendingLive = (matchup, _pendingLive?.Duel); return; }
         MatchupHost.Visibility = matchup is null ? Visibility.Collapsed : Visibility.Visible;
         MatchupHost.Content = matchup is null ? null : _historyView.MatchupView(matchup, live: true);
     }

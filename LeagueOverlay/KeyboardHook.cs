@@ -10,6 +10,12 @@ namespace LeagueOverlay;
 /// RegisterHotKey doesn't fire while League has focus: games that read the keyboard as raw input with
 /// RIDEV_NOHOTKEYS switch off registered hotkeys. A low-level hook sees each key before the game does.
 /// Keys are only observed, never swallowed, so the game still gets them.
+/// <para>
+/// Windows holds every key press (in every program, the game included) until the hook's thread has looked at it, and
+/// that thread looks only when it pumps messages. So the hook lives on its own thread, which does nothing else and
+/// runs at top priority: key presses never wait for the window being redrawn or anything else the app is busy with.
+/// Hotkey actions are handed to the UI thread.
+/// </para>
 /// </summary>
 internal sealed unsafe class KeyboardHook : IDisposable
 {
@@ -23,31 +29,46 @@ internal sealed unsafe class KeyboardHook : IDisposable
     private static KeyboardHook? _instance; // the hook callback is static (UnmanagedCallersOnly)
 
     private readonly Dispatcher _dispatcher;
-    private readonly List<(Hotkey Key, Action Action)> _bindings = new();
-    private nint _hook;
-    private uint _heldVk; // the key that last fired, until released, so auto-repeat doesn't fire it again
+    private readonly Thread _thread;
+    private uint _threadId;
+    // Replaced whole (never changed in place) from the UI thread, read on the hook thread.
+    private volatile (Hotkey Key, Action Action)[] _bindings = [];
+    private volatile bool _enabled = true;
+    private uint _heldVk; // hook thread only: the key that last fired, until released, so auto-repeat doesn't fire it again
 
     /// <summary>Off while the Settings window is capturing new keys.</summary>
-    public bool Enabled { get; set; } = true;
+    public bool Enabled { get => _enabled; set => _enabled = value; }
 
     public KeyboardHook()
     {
-        _dispatcher = Dispatcher.CurrentDispatcher; // the hook runs on this thread's message loop
+        _dispatcher = Dispatcher.CurrentDispatcher; // actions run on the UI thread
         _instance = this;
-        _hook = Native.SetWindowsHookEx(WH_KEYBOARD_LL, &HookProc, Native.GetModuleHandle(null), 0);
-        if (_hook == 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "Could not install the keyboard hook");
+        using var ready = new ManualResetEventSlim();
+        Exception? failure = null;
+        _thread = new Thread(() =>
+        {
+            Native.SetThreadPriority(Native.GetCurrentThread(), Native.THREAD_PRIORITY_TIME_CRITICAL);
+            _threadId = Native.GetCurrentThreadId();
+            nint hook = Native.SetWindowsHookEx(WH_KEYBOARD_LL, &HookProc, Native.GetModuleHandle(null), 0);
+            if (hook == 0) failure = new Win32Exception(Marshal.GetLastPInvokeError(), "Could not install the keyboard hook");
+            ready.Set();
+            if (hook == 0) return;
+            // Hook calls are delivered while this waits for messages; WM_QUIT (from Dispose) ends it.
+            while (Native.GetMessage(out _, 0, 0, 0) > 0) { }
+            Native.UnhookWindowsHookEx(hook);
+        })
+        { IsBackground = true, Name = "Keyboard hook" };
+        _thread.Start();
+        ready.Wait();
+        if (failure is not null) throw failure;
     }
 
-    public void SetBindings(IEnumerable<(Hotkey Key, Action Action)> bindings)
-    {
-        _bindings.Clear();
-        _bindings.AddRange(bindings);
-    }
+    public void SetBindings(IEnumerable<(Hotkey Key, Action Action)> bindings) => _bindings = bindings.ToArray();
 
     public void Dispose()
     {
-        if (_hook != 0) Native.UnhookWindowsHookEx(_hook);
-        _hook = 0;
+        if (_threadId != 0 && Native.PostThreadMessage(_threadId, Native.WM_QUIT, 0, 0)) _thread.Join(TimeSpan.FromSeconds(1));
+        _threadId = 0;
         if (_instance == this) _instance = null;
     }
 
@@ -62,7 +83,7 @@ internal sealed unsafe class KeyboardHook : IDisposable
         return Native.CallNextHookEx(0, code, wParam, lParam);
     }
 
-    // Must return quickly: Windows drops hooks that keep it waiting. Actions run later on the dispatcher.
+    // Runs on the hook thread for every key press anywhere: must stay tiny. Actions run later on the UI thread.
     private void OnKey(int message, uint vk)
     {
         if (message is WM_KEYUP or WM_SYSKEYUP)
@@ -70,7 +91,10 @@ internal sealed unsafe class KeyboardHook : IDisposable
             if (vk == _heldVk) _heldVk = 0;
             return;
         }
-        if (message is not (WM_KEYDOWN or WM_SYSKEYDOWN) || !Enabled || vk == _heldVk) return;
+        if (message is not (WM_KEYDOWN or WM_SYSKEYDOWN) || !_enabled || vk == _heldVk) return;
+
+        var bindings = _bindings;
+        if (!bindings.Any(b => b.Key.VirtualKey == vk)) return; // most keys: done without reading the modifiers
 
         var mods = ModifierKeys.None;
         if (Down(VK_CONTROL)) mods |= ModifierKeys.Control;
@@ -78,7 +102,7 @@ internal sealed unsafe class KeyboardHook : IDisposable
         if (Down(VK_SHIFT)) mods |= ModifierKeys.Shift;
         if (Down(VK_LWIN) || Down(VK_RWIN)) mods |= ModifierKeys.Windows;
 
-        foreach (var (key, action) in _bindings)
+        foreach (var (key, action) in bindings)
         {
             if (key.VirtualKey != vk || key.Modifiers != mods) continue;
             _heldVk = vk;

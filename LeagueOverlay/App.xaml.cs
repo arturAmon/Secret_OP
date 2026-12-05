@@ -57,6 +57,7 @@ public partial class App : Application
     {
         base.OnStartup(e);
         InstallErrorHandlers();
+        GiveWayToTheGame();
 
         // Headless: "SecretOP.exe --export-builds <file>" writes the collected builds to a file and exits
         // (publish.ps1 uses it to put your builds into the installer). Works while the app is also running.
@@ -175,7 +176,8 @@ public partial class App : Application
                     }
                 }
 
-                game = await live.TryGetAsync(ct);
+                // Off the UI thread: reading the game's JSON every poll mustn't hold up the window (or anything waiting on it).
+                game = await Task.Run(() => live.TryGetAsync(ct), ct);
                 // Learn who "you" are from the game client, for fetching your recent games later.
                 // Only from the real game client: a test client (LEAGUE_LIVE_URL) must not overwrite who you are.
                 if (live.Uri == LiveClient.DefaultUri && game?.ActivePlayer?.RiotId is { Length: > 0 } myId && !RiotIds.Same(myId, _settings.MyRiotId))

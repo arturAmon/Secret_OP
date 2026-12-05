@@ -42,6 +42,40 @@ public partial class App
     // ---- errors ----
 
     /// <summary>Unexpected errors are logged; on the UI thread the app keeps running and says so (once per kind of error).</summary>
+    /// <summary>
+    /// The app runs below normal priority, so the game always gets the CPU first (the overlay only needs a moment
+    /// every couple of seconds; the keyboard hook has its own top-priority thread). A watchdog logs when the UI thread
+    /// is held up, to find anything that still makes the overlay heavy.
+    /// </summary>
+    private void GiveWayToTheGame()
+    {
+        try { Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.BelowNormal; }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { Log.Warn($"Couldn't lower the priority: {e.Message}"); }
+
+        var dispatcher = Dispatcher;
+        var watchdog = new Thread(() =>
+        {
+            var lastLogged = DateTime.MinValue;
+            while (true)
+            {
+                Thread.Sleep(1000);
+                var sw = Stopwatch.StartNew();
+                try { dispatcher.Invoke(() => { }, DispatcherPriority.Send); }
+                catch (Exception e) when (e is TaskCanceledException or OperationCanceledException or InvalidOperationException) { return; } // shutting down
+                if (sw.ElapsedMilliseconds >= UiStallLogMs && DateTime.UtcNow - lastLogged > TimeSpan.FromSeconds(30))
+                {
+                    lastLogged = DateTime.UtcNow;
+                    Log.Warn($"UI thread was busy for {sw.ElapsedMilliseconds} ms");
+                }
+            }
+        })
+        { IsBackground = true, Name = "UI watchdog", Priority = ThreadPriority.BelowNormal };
+        watchdog.Start();
+    }
+
+    /// <summary>The UI thread held up this long gets logged (at most every 30 seconds).</summary>
+    private const int UiStallLogMs = 500;
+
     private void InstallErrorHandlers()
     {
         DispatcherUnhandledException += (_, e) =>

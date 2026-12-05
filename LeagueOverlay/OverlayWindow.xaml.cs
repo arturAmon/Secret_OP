@@ -92,6 +92,9 @@ public partial class OverlayWindow : Window
     {
         base.OnSourceInitialized(e);
         _hwnd = new WindowInteropHelper(this).Handle;
+        // A transparent (layered) window drawn on the GPU is copied back to system memory on every redraw, which can
+        // stall the GPU the game is drawing with. This small panel costs next to nothing to draw on the CPU instead.
+        if (PresentationSource.FromVisual(this) is HwndSource source) source.CompositionTarget.RenderMode = RenderMode.SoftwareOnly;
         ApplyWindowStyles();
     }
 
